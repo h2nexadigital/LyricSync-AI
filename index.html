@@ -1975,8 +1975,8 @@
         ? LyricMatcher.scoreLine(tailWords, state.lines[state.activeLineIndex], state.activeLineIndex, currentIdx)
         : { score: 0, matchedCount: 0 };
 
-      // Focused sliding window: mostly current + next 6 lines
-      const winStart = Math.max(0, currentIdx - 1);
+      // Strictly forward-only sliding window: never jump backward automatically
+      const winStart = state.activeLineIndex < 0 ? 0 : currentIdx + 1;
       const winEnd = Math.min(total - 1, currentIdx + 7);
 
       let bestIdx = -1;
@@ -1984,21 +1984,10 @@
       let bestMatchedCount = 0;
 
       for (let i = winStart; i <= winEnd; i++) {
-        if (i === state.activeLineIndex) continue;
-
         const tailRes = LyricMatcher.scoreLine(tailWords, state.lines[i], i, currentIdx);
         const fullRes = LyricMatcher.scoreLine(windowWords, state.lines[i], i, currentIdx);
         const combinedScore = tailRes.score * 0.72 + fullRes.score * 0.28;
         const maxMatched = Math.max(tailRes.matchedCount, fullRes.matchedCount);
-
-        // Strict anti-backward guard: never jump backward unless user clearly restarted an earlier line
-        if (i < currentIdx) {
-          const canJumpBack = (now - state.lastAutoJumpAt > 2500) &&
-            currentTailRes.score < 0.25 &&
-            tailRes.matchedCount >= 3 &&
-            tailRes.score >= 0.72;
-          if (!canJumpBack) continue;
-        }
 
         if (combinedScore > bestScore) {
           bestScore = combinedScore;
@@ -2007,13 +1996,10 @@
         }
       }
 
-      // Wider forward/full scan only if active line doesn't match and local window didn't match
+      // Wider forward-only scan if active line doesn't match and local window didn't match
       if (bestScore < LyricMatcher.MIN_CONFIDENCE && currentTailRes.score < 0.45) {
         const allowWideFallback = now - state.lastSpeechMatchAt > 3000;
-        for (let j = 0; j < total; j++) {
-          if (j >= winStart && j <= winEnd) continue;
-          if (j < currentIdx && (now - state.lastAutoJumpAt <= 2500 || currentTailRes.score >= 0.25)) continue;
-
+        for (let j = winEnd + 1; j < total; j++) {
           const wideRes = LyricMatcher.scoreLine(tailWords, state.lines[j], j, currentIdx);
           const isThreeWordMatch = wideRes.matchedCount >= 3 && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
           const isTimedWideMatch = allowWideFallback && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
