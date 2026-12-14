@@ -2185,11 +2185,39 @@
         }
       };
 
+      rec.onaudiostart = function () {
+        if (!AudioMicEngine.analyser && state.micActive) {
+          dom.audioMeterFill.style.width = '25%';
+          dom.audioLevelText.textContent = 'Siap';
+        }
+      };
+
+      rec.onspeechstart = function () {
+        if (!AudioMicEngine.analyser && state.micActive) {
+          dom.audioMeterFill.style.width = '75%';
+          dom.audioLevelText.textContent = 'Suara';
+        }
+      };
+
+      rec.onspeechend = function () {
+        if (!AudioMicEngine.analyser && state.micActive) {
+          dom.audioMeterFill.style.width = '25%';
+          dom.audioLevelText.textContent = 'Siap';
+        }
+      };
+
       rec.onerror = function (event) {
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           showAlert(
             'Izin Mikrofon / Speech Ditolak',
-            'Izinkan akses mikrofon di pengaturan browser Anda lalu aktifkan kembali mikrofon.',
+            'Izinkan akses mikrofon di pengaturan browser Chrome Android lalu aktifkan kembali mikrofon.',
+            'error'
+          );
+          MicController.stop();
+        } else if (event.error === 'audio-capture') {
+          showAlert(
+            'Mikrofon Tidak Dapat Diakses',
+            'Mikrofon sedang dipakai aplikasi lain atau tidak terdeteksi di Android.',
             'error'
           );
           MicController.stop();
@@ -2256,8 +2284,13 @@
     },
 
     start: async function () {
+      const isAndroid = /Android/i.test(navigator.userAgent || '');
       try {
-        await AudioMicEngine.start();
+        // On Android, avoid holding getUserMedia simultaneously with SpeechRecognition
+        // so both do not fight over exclusive microphone hardware access.
+        if (!(isAndroid && SpeechEngine.isSupported())) {
+          await AudioMicEngine.start();
+        }
         state.micActive = true;
         state.recentWords = [];
         MicController.updateUI();
