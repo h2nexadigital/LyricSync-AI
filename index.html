@@ -1101,8 +1101,8 @@
     }
 
     .lyrics-viewport {
-      height: 52vh;
-      padding: 22vh 14px;
+      height: 58vh;
+      padding: 26vh 14px;
     }
 
     .lyric-line {
@@ -2434,6 +2434,16 @@
       dom.lyricsContainer.appendChild(frag);
     },
 
+    centerActiveLine: function (activeEl) {
+      if (!activeEl || !dom.lyricsViewport) return;
+      const vp = dom.lyricsViewport;
+      const targetTop = activeEl.offsetTop - (vp.clientHeight / 2) + (activeEl.offsetHeight / 2);
+      vp.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: 'smooth'
+      });
+    },
+
     setActiveLine: function (newIndex, shouldScroll) {
       if (!state.lines || state.lines.length === 0) return;
       const clamped = Math.max(0, Math.min(state.lines.length - 1, newIndex));
@@ -2460,7 +2470,7 @@
       if (activeEl) {
         activeEl.classList.add('active');
         if (shouldScroll && Date.now() > state.userScrollingUntil) {
-          activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          SyncController.centerActiveLine(activeEl);
         }
       }
 
