@@ -1782,7 +1782,7 @@
     MAX_BUFFER_WORDS: 18,
     MIN_CONFIDENCE: 0.45,
     WIDE_SCAN_CONFIDENCE: 0.68,
-    JUMP_COOLDOWN_MS: 700,
+    JUMP_COOLDOWN_MS: 220,
 
     /**
      * Normalized Levenshtein similarity between two words (0 to 1).
@@ -2115,19 +2115,26 @@
       const rec = new SpeechRec();
       rec.continuous = true;
       rec.interimResults = true;
-      rec.maxAlternatives = 1;
+      rec.maxAlternatives = 3;
       rec.lang = dom.speechLangSelect.value || 'id-ID';
 
       rec.onresult = function (event) {
         let interimText = '';
         let finalText = '';
+        const altTexts = [];
 
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          const transcript = event.results[i][0].transcript;
-          if (event.results[i].isFinal) {
+          const result = event.results[i];
+          const transcript = result[0].transcript;
+          if (result.isFinal) {
             finalText += transcript + ' ';
           } else {
             interimText += transcript + ' ';
+          }
+          for (let a = 1; a < result.length; a++) {
+            if (result[a] && result[a].transcript) {
+              altTexts.push(result[a].transcript);
+            }
           }
         }
 
@@ -2152,7 +2159,21 @@
           }
 
           if (state.autoSyncEnabled && state.lines.length > 0) {
-            const match = LyricMatcher.findBestMatch(activeWords);
+            let match = LyricMatcher.findBestMatch(activeWords);
+
+            // Check SpeechRecognition alternatives [1..2] if primary transcript didn't jump
+            if ((!match || match.index === null) && altTexts.length > 0) {
+              for (let a = 0; a < altTexts.length; a++) {
+                const altWords = LrcParser.tokenize(LrcParser.normalizeText(altTexts[a]));
+                const altCombined = state.recentWords.concat(altWords).slice(-LyricMatcher.MAX_BUFFER_WORDS);
+                const altMatch = LyricMatcher.findBestMatch(altCombined);
+                if (altMatch && altMatch.index !== null) {
+                  match = altMatch;
+                  break;
+                }
+              }
+            }
+
             if (match) {
               const confPct = Math.round(match.confidence * 100);
               dom.matchConfidencePill.textContent = 'Match: ' + confPct + '%';
@@ -2188,7 +2209,7 @@
                 // Ignore if already started
               }
             }
-          }, 250);
+          }, 50);
         }
       };
 
