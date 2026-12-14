@@ -628,18 +628,74 @@
     opacity: 0.45;
   }
 
-  /* Lyrics Viewport */
+  /* Lyrics Stage & Viewport */
+  .lyrics-stage {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
   .lyrics-viewport {
     position: relative;
     flex: 1 1 0;
     min-height: 0;
+    width: 100%;
+    height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     scroll-behavior: smooth;
-    padding: 32vh 24px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0, 240, 255, 0.4) rgba(255, 255, 255, 0.06);
+    padding: 28vh 54px 28vh 20px;
     mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
+  }
+
+  .lyrics-scroll-controls {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px;
+    border-radius: 16px;
+    background: rgba(11, 17, 32, 0.82);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  }
+
+  .btn-scroll-side {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(22, 32, 56, 0.9);
+    color: var(--text-primary);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 700;
+    transition: background var(--transition-smooth), border-color var(--transition-smooth), color var(--transition-smooth);
+  }
+
+  .btn-scroll-side:hover {
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+    background: rgba(0, 240, 255, 0.12);
+  }
+
+  .btn-scroll-center {
+    color: var(--accent-cyan);
+    border-color: rgba(0, 240, 255, 0.35);
   }
 
   .lyrics-container {
@@ -1025,11 +1081,11 @@
       max-height: none;
     }
 
-    .player-panel .lyrics-viewport {
+    .player-panel .lyrics-stage {
       flex: none;
-      height: 54vh;
-      max-height: 54vh;
-      min-height: 280px;
+      height: 50vh;
+      max-height: 460px;
+      min-height: 260px;
     }
 
     .controls-panel {
@@ -1130,12 +1186,27 @@
       min-height: 0;
     }
 
-    .player-panel .lyrics-viewport {
+    .player-panel .lyrics-stage {
       flex: none;
-      height: 52vh;
-      max-height: 52vh;
-      min-height: 260px;
-      padding: 20vh 14px;
+      height: 46vh;
+      max-height: 400px;
+      min-height: 240px;
+    }
+
+    .player-panel .lyrics-viewport {
+      padding: 18vh 48px 18vh 12px;
+    }
+
+    .lyrics-scroll-controls {
+      right: 8px;
+      gap: 6px;
+      padding: 5px;
+    }
+
+    .btn-scroll-side {
+      width: 30px;
+      height: 30px;
+      font-size: 0.78rem;
     }
 
     .lyric-line {
@@ -1309,13 +1380,21 @@
         </div>
 
         <!-- Lyrics Viewer -->
-        <div id="lyricsViewport" class="lyrics-viewport" tabindex="0" aria-label="Daftar baris lirik">
-          <div id="lyricsContainer" class="lyrics-container">
-            <div class="empty-state lyrics-empty">
-              <div class="empty-glow" aria-hidden="true">&#9835;</div>
-              <p class="empty-title">Lirik akan tampil di sini</p>
-              <p class="empty-desc">Cari lagu di panel pencarian, lalu aktifkan Mikrofon untuk sinkronisasi suara otomatis.</p>
+        <div class="lyrics-stage">
+          <div id="lyricsViewport" class="lyrics-viewport" tabindex="0" aria-label="Daftar baris lirik">
+            <div id="lyricsContainer" class="lyrics-container">
+              <div class="empty-state lyrics-empty">
+                <div class="empty-glow" aria-hidden="true">&#9835;</div>
+                <p class="empty-title">Lirik akan tampil di sini</p>
+                <p class="empty-desc">Cari lagu di panel pencarian, lalu aktifkan Mikrofon untuk sinkronisasi suara otomatis.</p>
+              </div>
             </div>
+          </div>
+
+          <div class="lyrics-scroll-controls" aria-label="Kontrol Scroll Lirik">
+            <button id="btnScrollLyricsUp" type="button" class="btn-scroll-side" title="Scroll Lirik ke Atas" aria-label="Scroll Lirik ke Atas">&#9650;</button>
+            <button id="btnScrollLyricsCenter" type="button" class="btn-scroll-side btn-scroll-center" title="Fokus ke Lirik Aktif" aria-label="Fokus ke Lirik Aktif">&#9678;</button>
+            <button id="btnScrollLyricsDown" type="button" class="btn-scroll-side" title="Scroll Lirik ke Bawah" aria-label="Scroll Lirik ke Bawah">&#9660;</button>
           </div>
         </div>
       </section>
@@ -1481,6 +1560,9 @@
 
     lyricsViewport: document.getElementById('lyricsViewport'),
     lyricsContainer: document.getElementById('lyricsContainer'),
+    btnScrollLyricsUp: document.getElementById('btnScrollLyricsUp'),
+    btnScrollLyricsCenter: document.getElementById('btnScrollLyricsCenter'),
+    btnScrollLyricsDown: document.getElementById('btnScrollLyricsDown'),
 
     micStatusBadge: document.getElementById('micStatusBadge'),
     btnMicToggle: document.getElementById('btnMicToggle'),
@@ -2891,6 +2973,22 @@
     dom.lyricsViewport.addEventListener('touchmove', function () {
       state.userScrollingUntil = Date.now() + 1200;
     }, { passive: true });
+
+    // Right-side scroll buttons inside lyrics panel
+    dom.btnScrollLyricsUp.addEventListener('click', function () {
+      state.userScrollingUntil = Date.now() + 1500;
+      dom.lyricsViewport.scrollBy({ top: -160, behavior: 'smooth' });
+    });
+    dom.btnScrollLyricsDown.addEventListener('click', function () {
+      state.userScrollingUntil = Date.now() + 1500;
+      dom.lyricsViewport.scrollBy({ top: 160, behavior: 'smooth' });
+    });
+    dom.btnScrollLyricsCenter.addEventListener('click', function () {
+      state.userScrollingUntil = 0;
+      if (state.activeLineIndex >= 0 && dom.lyricsContainer.children[state.activeLineIndex]) {
+        SyncController.centerActiveLine(dom.lyricsContainer.children[state.activeLineIndex]);
+      }
+    });
 
     // LRC Timer controls
     dom.btnPlayTimer.addEventListener('click', SyncController.toggleTimer);
