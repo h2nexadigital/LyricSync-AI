@@ -1970,6 +1970,41 @@
       const currentIdx = state.activeLineIndex < 0 ? 0 : state.activeLineIndex;
       const total = state.lines.length;
 
+      // 1. End-of-line pre-advance: once the ending 2 words of the active line are heard,
+      // immediately move highlight to the next line (N + 1) so it's ready right on cue.
+      if (state.activeLineIndex >= 0 && currentIdx + 1 < total &&
+          state.lastEndTriggeredIdx !== currentIdx &&
+          now - state.lastAutoJumpAt >= 900) {
+        const activeWords = state.lines[currentIdx].words;
+        if (activeWords.length >= 2) {
+          const activeEnd = activeWords.slice(-2);
+          const recentEnd = tailWords.slice(-3);
+          if (LyricMatcher.lcsLength(recentEnd, activeEnd) >= 2) {
+            state.lastEndTriggeredIdx = currentIdx;
+            state.lastAutoJumpAt = now;
+            state.lastSpeechMatchAt = now;
+            state.recentWords = state.recentWords.slice(-2);
+            return { index: currentIdx + 1, confidence: 0.90 };
+          }
+        }
+      }
+
+      // 2. Start-of-next-line fast advance: matching the first 2 words of N + 1 moves immediately
+      if (state.activeLineIndex >= 0 && currentIdx + 1 < total &&
+          now - state.lastAutoJumpAt >= LyricMatcher.JUMP_COOLDOWN_MS) {
+        const nextWords = state.lines[currentIdx + 1].words;
+        if (nextWords.length >= 2) {
+          const nextStart = nextWords.slice(0, 3);
+          const recentTail = tailWords.slice(-4);
+          if (LyricMatcher.lcsLength(recentTail, nextStart) >= 2) {
+            state.lastAutoJumpAt = now;
+            state.lastSpeechMatchAt = now;
+            state.recentWords = state.recentWords.slice(-2);
+            return { index: currentIdx + 1, confidence: 0.85 };
+          }
+        }
+      }
+
       // Score the currently active line against the newest (tail) words
       const currentTailRes = state.activeLineIndex >= 0
         ? LyricMatcher.scoreLine(tailWords, state.lines[state.activeLineIndex], state.activeLineIndex, currentIdx)
