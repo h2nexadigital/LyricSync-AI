@@ -2005,14 +2005,18 @@
         }
       }
 
-      // Score the currently active line against the newest (tail) words
+      // Score current and previous line against newest (tail) words so repeated lyrics
+      // from the line we just sang never trigger a jump to a later chorus.
       const currentTailRes = state.activeLineIndex >= 0
         ? LyricMatcher.scoreLine(tailWords, state.lines[state.activeLineIndex], state.activeLineIndex, currentIdx)
         : { score: 0, matchedCount: 0 };
+      const prevTailRes = state.activeLineIndex > 0
+        ? LyricMatcher.scoreLine(tailWords, state.lines[state.activeLineIndex - 1], state.activeLineIndex - 1, currentIdx - 1)
+        : { score: 0, matchedCount: 0 };
 
-      // Strictly forward-only sliding window: never jump backward automatically
+      // Strictly forward-only, sequential window (next 1..3 lines)
       const winStart = state.activeLineIndex < 0 ? 0 : currentIdx + 1;
-      const winEnd = Math.min(total - 1, currentIdx + 7);
+      const winEnd = Math.min(total - 1, currentIdx + 3);
 
       let bestIdx = -1;
       let bestScore = 0;
@@ -2024,21 +2028,23 @@
         const combinedScore = tailRes.score * 0.72 + fullRes.score * 0.28;
         const maxMatched = Math.max(tailRes.matchedCount, fullRes.matchedCount);
 
-        if (combinedScore > bestScore) {
+        // Keep earliest line if scores are virtually tied (sequential order)
+        if (combinedScore > bestScore + 0.02) {
           bestScore = combinedScore;
           bestIdx = i;
           bestMatchedCount = maxMatched;
         }
       }
 
-      // Wider forward-only scan if active line doesn't match and local window didn't match
-      if (bestScore < LyricMatcher.MIN_CONFIDENCE && currentTailRes.score < 0.45) {
-        const allowWideFallback = now - state.lastSpeechMatchAt > 3000;
+      // Wider forward-only scan ONLY if user truly skipped ahead (> 4.5s without local match)
+      // and recent words do NOT belong to current or previous line
+      if (bestScore < LyricMatcher.MIN_CONFIDENCE &&
+          currentTailRes.score < 0.25 &&
+          prevTailRes.score < 0.25 &&
+          now - state.lastSpeechMatchAt > 4500) {
         for (let j = winEnd + 1; j < total; j++) {
           const wideRes = LyricMatcher.scoreLine(tailWords, state.lines[j], j, currentIdx);
-          const isThreeWordMatch = wideRes.matchedCount >= 3 && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
-          const isTimedWideMatch = allowWideFallback && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
-          if ((isThreeWordMatch || isTimedWideMatch) && wideRes.score > bestScore) {
+          if (wideRes.matchedCount >= 3 && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE && wideRes.score > bestScore + 0.02) {
             bestScore = wideRes.score;
             bestIdx = j;
             bestMatchedCount = wideRes.matchedCount;
