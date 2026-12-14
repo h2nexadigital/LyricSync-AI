@@ -1779,10 +1779,10 @@
    * 5. AI LYRIC MATCHING ENGINE
    * ========================================================================= */
   const LyricMatcher = {
-    MAX_BUFFER_WORDS: 18,
+    MAX_BUFFER_WORDS: 16,
     MIN_CONFIDENCE: 0.45,
     WIDE_SCAN_CONFIDENCE: 0.68,
-    JUMP_COOLDOWN_MS: 220,
+    JUMP_COOLDOWN_MS: 450,
 
     /**
      * Phonetic normalization for Indonesian & English singing STT confusions.
@@ -1958,6 +1958,7 @@
 
     /**
      * Evaluates recent recognized words array and returns best matching line index or null.
+     * Prioritizes the newest (tail) words and stays locked on the active line while it still matches.
      */
     findBestMatch: function (recentWords) {
       if (!state.lines || state.lines.length === 0) return null;
@@ -1965,12 +1966,18 @@
 
       const now = Date.now();
       const windowWords = recentWords.slice(-LyricMatcher.MAX_BUFFER_WORDS);
+      const tailWords = windowWords.slice(-7);
       const currentIdx = state.activeLineIndex < 0 ? 0 : state.activeLineIndex;
       const total = state.lines.length;
 
-      // Sliding matching window around current line
-      const winStart = Math.max(0, currentIdx - 2);
-      const winEnd = Math.min(total - 1, currentIdx + 10);
+      // Score the currently active line against the newest (tail) words
+      const currentTailRes = state.activeLineIndex >= 0
+        ? LyricMatcher.scoreLine(tailWords, state.lines[state.activeLineIndex], state.activeLineIndex, currentIdx)
+        : { score: 0, matchedCount: 0 };
+
+      // Focused sliding window: mostly current + next 6 lines
+      const winStart = Math.max(0, currentIdx - 1);
+      const winEnd = Math.min(total - 1, currentIdx + 7);
 
       let bestIdx = -1;
       let bestScore = 0;
@@ -1978,20 +1985,36 @@
 
       for (let i = winStart; i <= winEnd; i++) {
         if (i === state.activeLineIndex) continue;
-        const result = LyricMatcher.scoreLine(windowWords, state.lines[i], i, currentIdx);
-        if (result.score > bestScore) {
-          bestScore = result.score;
+
+        const tailRes = LyricMatcher.scoreLine(tailWords, state.lines[i], i, currentIdx);
+        const fullRes = LyricMatcher.scoreLine(windowWords, state.lines[i], i, currentIdx);
+        const combinedScore = tailRes.score * 0.72 + fullRes.score * 0.28;
+        const maxMatched = Math.max(tailRes.matchedCount, fullRes.matchedCount);
+
+        // Strict anti-backward guard: never jump backward unless user clearly restarted an earlier line
+        if (i < currentIdx) {
+          const canJumpBack = (now - state.lastAutoJumpAt > 2500) &&
+            currentTailRes.score < 0.25 &&
+            tailRes.matchedCount >= 3 &&
+            tailRes.score >= 0.72;
+          if (!canJumpBack) continue;
+        }
+
+        if (combinedScore > bestScore) {
+          bestScore = combinedScore;
           bestIdx = i;
-          bestMatchedCount = result.matchedCount;
+          bestMatchedCount = maxMatched;
         }
       }
 
-      // Wider scan across entire song immediately if 3+ words match or if > 3s without match
-      if (bestScore < LyricMatcher.MIN_CONFIDENCE) {
+      // Wider forward/full scan only if active line doesn't match and local window didn't match
+      if (bestScore < LyricMatcher.MIN_CONFIDENCE && currentTailRes.score < 0.45) {
         const allowWideFallback = now - state.lastSpeechMatchAt > 3000;
         for (let j = 0; j < total; j++) {
           if (j >= winStart && j <= winEnd) continue;
-          const wideRes = LyricMatcher.scoreLine(windowWords, state.lines[j], j, currentIdx);
+          if (j < currentIdx && (now - state.lastAutoJumpAt <= 2500 || currentTailRes.score >= 0.25)) continue;
+
+          const wideRes = LyricMatcher.scoreLine(tailWords, state.lines[j], j, currentIdx);
           const isThreeWordMatch = wideRes.matchedCount >= 3 && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
           const isTimedWideMatch = allowWideFallback && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
           if ((isThreeWordMatch || isTimedWideMatch) && wideRes.score > bestScore) {
@@ -2002,8 +2025,13 @@
         }
       }
 
+      // Stay on the current active line if the newest words still match it strongly
+      if (currentTailRes.score >= 0.52 && bestScore < currentTailRes.score + 0.12) {
+        return { index: null, confidence: currentTailRes.score };
+      }
+
       if (bestIdx === -1 || bestScore < LyricMatcher.MIN_CONFIDENCE) {
-        return { index: null, confidence: bestScore };
+        return { index: null, confidence: Math.max(bestScore, currentTailRes.score) };
       }
 
       // Anti-jump cooldown
@@ -2011,14 +2039,14 @@
         return { index: null, confidence: bestScore };
       }
 
-      // Require higher confidence for large jumps (> 4 lines) unless 3+ words matched
+      // Require higher confidence for large jumps (> 4 lines)
       if (Math.abs(bestIdx - currentIdx) > 4 && bestMatchedCount < 3 && bestScore < LyricMatcher.WIDE_SCAN_CONFIDENCE) {
         return { index: null, confidence: bestScore };
       }
 
       state.lastAutoJumpAt = now;
       state.lastSpeechMatchAt = now;
-      state.recentWords = state.recentWords.slice(-5);
+      state.recentWords = state.recentWords.slice(-3);
       return { index: bestIdx, confidence: bestScore };
     }
   };
