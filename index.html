@@ -1908,6 +1908,12 @@
 
       let score = Math.max(wordScore, charScore * 0.94);
 
+      // 3-word direct match boost: matching 3+ sequential/fuzzy words is enough to jump to that line
+      if (overlapCount >= 3 && lcs >= 2) {
+        const threeWordFloor = 0.72 + Math.min(0.24, (overlapCount - 3) * 0.06);
+        score = Math.max(score, threeWordFloor);
+      }
+
       // Duplicate / chorus disambiguation: favor forward progression near currentIdx
       const delta = lineIdx - currentIdx;
       if (delta === 1) {
@@ -1915,11 +1921,11 @@
       } else if (delta === 2) {
         score += 0.08;
       } else if (delta > 2 && delta <= 5) {
-        score += 0.03;
+        score += 0.04;
       } else if (delta < 0) {
-        score -= 0.18;
+        score -= 0.14;
       } else if (delta > 6) {
-        score -= 0.10;
+        score -= 0.06;
       }
 
       return {
@@ -1946,6 +1952,7 @@
 
       let bestIdx = -1;
       let bestScore = 0;
+      let bestMatchedCount = 0;
 
       for (let i = winStart; i <= winEnd; i++) {
         if (i === state.activeLineIndex) continue;
@@ -1953,17 +1960,22 @@
         if (result.score > bestScore) {
           bestScore = result.score;
           bestIdx = i;
+          bestMatchedCount = result.matchedCount;
         }
       }
 
-      // Wider scan if no recent match for > 4s
-      if (bestScore < LyricMatcher.MIN_CONFIDENCE && now - state.lastSpeechMatchAt > 4000) {
+      // Wider scan across entire song immediately if 3+ words match or if > 3s without match
+      if (bestScore < LyricMatcher.MIN_CONFIDENCE) {
+        const allowWideFallback = now - state.lastSpeechMatchAt > 3000;
         for (let j = 0; j < total; j++) {
           if (j >= winStart && j <= winEnd) continue;
           const wideRes = LyricMatcher.scoreLine(windowWords, state.lines[j], j, currentIdx);
-          if (wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE && wideRes.score > bestScore) {
+          const isThreeWordMatch = wideRes.matchedCount >= 3 && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
+          const isTimedWideMatch = allowWideFallback && wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE;
+          if ((isThreeWordMatch || isTimedWideMatch) && wideRes.score > bestScore) {
             bestScore = wideRes.score;
             bestIdx = j;
+            bestMatchedCount = wideRes.matchedCount;
           }
         }
       }
@@ -1977,8 +1989,8 @@
         return { index: null, confidence: bestScore };
       }
 
-      // Require higher confidence for large jumps (> 4 lines)
-      if (Math.abs(bestIdx - currentIdx) > 4 && bestScore < LyricMatcher.WIDE_SCAN_CONFIDENCE) {
+      // Require higher confidence for large jumps (> 4 lines) unless 3+ words matched
+      if (Math.abs(bestIdx - currentIdx) > 4 && bestMatchedCount < 3 && bestScore < LyricMatcher.WIDE_SCAN_CONFIDENCE) {
         return { index: null, confidence: bestScore };
       }
 
