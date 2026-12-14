@@ -625,7 +625,10 @@
   .lyrics-viewport {
     position: relative;
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     scroll-behavior: smooth;
     padding: 38vh 24px;
     mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
@@ -637,7 +640,8 @@
     flex-direction: column;
     align-items: center;
     gap: 14px;
-    max-width: 720px;
+    width: 100%;
+    max-width: 620px;
     margin: 0 auto;
     text-align: center;
   }
@@ -2436,11 +2440,15 @@
 
     centerActiveLine: function (activeEl) {
       if (!activeEl || !dom.lyricsViewport) return;
-      const vp = dom.lyricsViewport;
-      const targetTop = activeEl.offsetTop - (vp.clientHeight / 2) + (activeEl.offsetHeight / 2);
-      vp.scrollTo({
-        top: Math.max(0, targetTop),
-        behavior: 'smooth'
+      requestAnimationFrame(function () {
+        const vp = dom.lyricsViewport;
+        const vpRect = vp.getBoundingClientRect();
+        const elRect = activeEl.getBoundingClientRect();
+        const targetTop = vp.scrollTop + (elRect.top - vpRect.top) - (vp.clientHeight / 2) + (elRect.height / 2);
+        vp.scrollTo({
+          top: Math.max(0, targetTop),
+          behavior: 'smooth'
+        });
       });
     },
 
@@ -2849,10 +2857,10 @@
 
     // Pause auto-scroll briefly when user manually scrolls
     dom.lyricsViewport.addEventListener('wheel', function () {
-      state.userScrollingUntil = Date.now() + 3000;
+      state.userScrollingUntil = Date.now() + 1200;
     }, { passive: true });
     dom.lyricsViewport.addEventListener('touchmove', function () {
-      state.userScrollingUntil = Date.now() + 3000;
+      state.userScrollingUntil = Date.now() + 1200;
     }, { passive: true });
 
     // LRC Timer controls
