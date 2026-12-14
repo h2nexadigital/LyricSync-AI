@@ -3044,9 +3044,52 @@
     });
   }
 
+  /* =========================================================================
+   * 13. SCREEN WAKE LOCK (KEEP MOBILE SCREEN ALWAYS ON)
+   * ========================================================================= */
+  const WakeLockManager = {
+    sentinel: null,
+
+    request: async function () {
+      if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') {
+        return;
+      }
+      if (WakeLockManager.sentinel && !WakeLockManager.sentinel.released) {
+        return;
+      }
+      try {
+        WakeLockManager.sentinel = await navigator.wakeLock.request('screen');
+        WakeLockManager.sentinel.addEventListener('release', function () {
+          WakeLockManager.sentinel = null;
+        });
+      } catch (err) {
+        // Ignore silently (e.g. battery saver mode or browser policy requires gesture)
+      }
+    },
+
+    init: function () {
+      if (!('wakeLock' in navigator)) return;
+      WakeLockManager.request();
+
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+          WakeLockManager.request();
+        }
+      });
+
+      // Fallback: acquire on user interaction if initial load request was blocked
+      document.addEventListener('pointerdown', function () {
+        if (!WakeLockManager.sentinel) {
+          WakeLockManager.request();
+        }
+      }, { passive: true });
+    }
+  };
+
   function init() {
     updateNetworkStatus();
     bindEvents();
+    WakeLockManager.init();
     if (!SpeechEngine.isSupported()) {
       dom.liveTranscript.textContent = 'Web Speech API tidak tersedia di browser ini. Gunakan Chrome/Edge untuk deteksi suara.';
     }
