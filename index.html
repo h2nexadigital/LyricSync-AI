@@ -1785,29 +1785,51 @@
     JUMP_COOLDOWN_MS: 220,
 
     /**
+     * Phonetic normalization for Indonesian & English singing STT confusions.
+     */
+    phoneticKey: function (w) {
+      return String(w || '')
+        .replace(/sy|sh/g, 's')
+        .replace(/kh/g, 'k')
+        .replace(/ch/g, 'c')
+        .replace(/ph|[fv]/g, 'p')
+        .replace(/z/g, 's')
+        .replace(/q/g, 'k')
+        .replace(/x/g, 'ks')
+        .replace(/y/g, 'i')
+        .replace(/([a-z])\1+/g, '$1');
+    },
+
+    /**
      * Normalized Levenshtein similarity between two words (0 to 1).
      */
     wordSimilarity: function (a, b) {
       if (a === b) return 1;
-      const lenA = a.length;
-      const lenB = b.length;
-      if (lenA === 0 || lenB === 0) return 0;
-      if (Math.abs(lenA - lenB) > Math.max(lenA, lenB) * 0.45) return 0;
+      const calcLev = function (s1, s2) {
+        const lenA = s1.length;
+        const lenB = s2.length;
+        if (lenA === 0 || lenB === 0) return 0;
+        if (Math.abs(lenA - lenB) > Math.max(lenA, lenB) * 0.45) return 0;
 
-      const dp = new Array(lenB + 1);
-      for (let j = 0; j <= lenB; j++) dp[j] = j;
+        const dp = new Array(lenB + 1);
+        for (let j = 0; j <= lenB; j++) dp[j] = j;
 
-      for (let i = 1; i <= lenA; i++) {
-        let prev = dp[0];
-        dp[0] = i;
-        for (let j = 1; j <= lenB; j++) {
-          const temp = dp[j];
-          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-          dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
-          prev = temp;
+        for (let i = 1; i <= lenA; i++) {
+          let prev = dp[0];
+          dp[0] = i;
+          for (let j = 1; j <= lenB; j++) {
+            const temp = dp[j];
+            const cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
+            dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+            prev = temp;
+          }
         }
-      }
-      return 1 - dp[lenB] / Math.max(lenA, lenB);
+        return 1 - dp[lenB] / Math.max(lenA, lenB);
+      };
+
+      const directSim = calcLev(a, b);
+      const phoneSim = calcLev(LyricMatcher.phoneticKey(a), LyricMatcher.phoneticKey(b)) * 0.95;
+      return Math.max(directSim, phoneSim);
     },
 
     /**
@@ -1914,16 +1936,16 @@
         score = Math.max(score, threeWordFloor);
       }
 
-      // Duplicate / chorus disambiguation: favor forward progression near currentIdx
+      // Duplicate / chorus disambiguation: strongly favor immediate next lines
       const delta = lineIdx - currentIdx;
       if (delta === 1) {
-        score += 0.12;
+        score += 0.18;
       } else if (delta === 2) {
-        score += 0.08;
+        score += 0.11;
       } else if (delta > 2 && delta <= 5) {
         score += 0.04;
       } else if (delta < 0) {
-        score -= 0.14;
+        score -= 0.16;
       } else if (delta > 6) {
         score -= 0.06;
       }
@@ -1996,6 +2018,7 @@
 
       state.lastAutoJumpAt = now;
       state.lastSpeechMatchAt = now;
+      state.recentWords = state.recentWords.slice(-5);
       return { index: bestIdx, confidence: bestScore };
     }
   };
