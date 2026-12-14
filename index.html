@@ -1003,9 +1003,15 @@
   @media (max-width: 1080px) {
     .workspace-grid {
       grid-template-columns: 280px minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 72vh) auto;
       height: auto;
       min-height: calc(100vh - 102px);
+    }
+
+    .sidebar-panel,
+    .player-panel {
+      height: 72vh;
+      max-height: 72vh;
     }
 
     .controls-panel {
@@ -1101,12 +1107,16 @@
 
     .player-panel {
       order: 2;
-      min-height: 58vh;
+      height: 72vh;
+      max-height: 72vh;
+      min-height: 360px;
     }
 
     .lyrics-viewport {
-      height: 58vh;
-      padding: 26vh 14px;
+      flex: 1;
+      min-height: 0;
+      height: auto;
+      padding: 24vh 14px;
     }
 
     .lyric-line {
