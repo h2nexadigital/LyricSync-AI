@@ -1779,13 +1779,72 @@
    * 5. AI LYRIC MATCHING ENGINE
    * ========================================================================= */
   const LyricMatcher = {
-    MAX_BUFFER_WORDS: 16,
-    MIN_CONFIDENCE: 0.52,
-    WIDE_SCAN_CONFIDENCE: 0.72,
-    JUMP_COOLDOWN_MS: 850,
+    MAX_BUFFER_WORDS: 18,
+    MIN_CONFIDENCE: 0.45,
+    WIDE_SCAN_CONFIDENCE: 0.68,
+    JUMP_COOLDOWN_MS: 700,
 
     /**
-     * Computes Longest Common Subsequence length between two word arrays.
+     * Normalized Levenshtein similarity between two words (0 to 1).
+     */
+    wordSimilarity: function (a, b) {
+      if (a === b) return 1;
+      const lenA = a.length;
+      const lenB = b.length;
+      if (lenA === 0 || lenB === 0) return 0;
+      if (Math.abs(lenA - lenB) > Math.max(lenA, lenB) * 0.45) return 0;
+
+      const dp = new Array(lenB + 1);
+      for (let j = 0; j <= lenB; j++) dp[j] = j;
+
+      for (let i = 1; i <= lenA; i++) {
+        let prev = dp[0];
+        dp[0] = i;
+        for (let j = 1; j <= lenB; j++) {
+          const temp = dp[j];
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+          prev = temp;
+        }
+      }
+      return 1 - dp[lenB] / Math.max(lenA, lenB);
+    },
+
+    /**
+     * Checks if two words are an exact or fuzzy match (>= 0.68 similarity).
+     */
+    wordsMatch: function (a, b) {
+      if (a === b) return true;
+      if (a.length <= 2 || b.length <= 2) return a === b;
+      return LyricMatcher.wordSimilarity(a, b) >= 0.68;
+    },
+
+    /**
+     * Character bigram containment similarity on spaceless text.
+     * Handles merged/split words like "hariku lalui" vs "hari kulalui".
+     */
+    spacelessContainment: function (spokenJoined, lineJoined) {
+      if (!spokenJoined || !lineJoined || lineJoined.length < 6) return 0;
+      const lineBigrams = new Set();
+      for (let i = 0; i < lineJoined.length - 1; i++) {
+        lineBigrams.add(lineJoined.substring(i, i + 2));
+      }
+      if (lineBigrams.size === 0) return 0;
+
+      const spokenBigrams = new Set();
+      for (let j = 0; j < spokenJoined.length - 1; j++) {
+        spokenBigrams.add(spokenJoined.substring(j, j + 2));
+      }
+
+      let hits = 0;
+      lineBigrams.forEach(function (bg) {
+        if (spokenBigrams.has(bg)) hits++;
+      });
+      return hits / lineBigrams.size;
+    },
+
+    /**
+     * Computes Longest Common Subsequence length using fuzzy word matching.
      */
     lcsLength: function (seqA, seqB) {
       const m = seqA.length;
@@ -1797,7 +1856,7 @@
         let prev = 0;
         for (let j = 1; j <= n; j++) {
           const temp = dp[j];
-          if (seqA[i - 1] === seqB[j - 1]) {
+          if (LyricMatcher.wordsMatch(seqA[i - 1], seqB[j - 1])) {
             dp[j] = prev + 1;
           } else {
             dp[j] = Math.max(dp[j], dp[j - 1]);
@@ -1811,17 +1870,21 @@
     /**
      * Scores a candidate lyric line against recent recognized speech words.
      */
-    scoreLine: function (spokenWords, lineWords, lineIdx, currentIdx) {
+    scoreLine: function (spokenWords, lineObj, lineIdx, currentIdx) {
+      const lineWords = lineObj.words;
       if (!lineWords || lineWords.length === 0 || spokenWords.length === 0) {
         return { score: 0, matchedCount: 0 };
       }
 
-      // Exact word overlap (unique)
-      const spokenSet = new Set(spokenWords);
+      // Fuzzy word overlap
       let overlapCount = 0;
       for (let i = 0; i < lineWords.length; i++) {
-        if (spokenSet.has(lineWords[i])) {
-          overlapCount++;
+        const lw = lineWords[i];
+        for (let k = 0; k < spokenWords.length; k++) {
+          if (LyricMatcher.wordsMatch(spokenWords[k], lw)) {
+            overlapCount++;
+            break;
+          }
         }
       }
 
@@ -1833,13 +1896,17 @@
         return { score: 0, matchedCount: 0 };
       }
 
-      // Sequential word matching via LCS
+      // Sequential word matching via fuzzy LCS + spaceless bigram containment
       const lcs = LyricMatcher.lcsLength(spokenWords, lineWords);
       const seqRatio = lcs / lineWords.length;
       const overlapRatio = overlapCount / lineWords.length;
+      const wordScore = seqRatio * 0.65 + overlapRatio * 0.35;
 
-      // Base confidence: 65% sequential order + 35% word coverage
-      let score = seqRatio * 0.65 + overlapRatio * 0.35;
+      const spokenJoined = spokenWords.join('');
+      const lineJoined = lineWords.join('');
+      const charScore = LyricMatcher.spacelessContainment(spokenJoined, lineJoined);
+
+      let score = Math.max(wordScore, charScore * 0.94);
 
       // Duplicate / chorus disambiguation: favor forward progression near currentIdx
       const delta = lineIdx - currentIdx;
@@ -1850,10 +1917,8 @@
       } else if (delta > 2 && delta <= 5) {
         score += 0.03;
       } else if (delta < 0) {
-        // Penalize jumping backwards (anti-jump)
         score -= 0.18;
       } else if (delta > 6) {
-        // Penalize large forward jumps
         score -= 0.10;
       }
 
@@ -1864,20 +1929,14 @@
     },
 
     /**
-     * Evaluates transcript text and returns best matching line index or null.
+     * Evaluates recent recognized words array and returns best matching line index or null.
      */
-    findBestMatch: function (transcriptText) {
+    findBestMatch: function (recentWords) {
       if (!state.lines || state.lines.length === 0) return null;
+      if (!recentWords || recentWords.length === 0) return null;
 
       const now = Date.now();
-      const norm = LrcParser.normalizeText(transcriptText);
-      const newWords = LrcParser.tokenize(norm);
-      if (newWords.length === 0) return null;
-
-      // Keep rolling buffer of recent words
-      const combined = state.recentWords.concat(newWords);
-      state.recentWords = combined.slice(-LyricMatcher.MAX_BUFFER_WORDS);
-
+      const windowWords = recentWords.slice(-LyricMatcher.MAX_BUFFER_WORDS);
       const currentIdx = state.activeLineIndex < 0 ? 0 : state.activeLineIndex;
       const total = state.lines.length;
 
@@ -1890,7 +1949,7 @@
 
       for (let i = winStart; i <= winEnd; i++) {
         if (i === state.activeLineIndex) continue;
-        const result = LyricMatcher.scoreLine(state.recentWords, state.lines[i].words, i, currentIdx);
+        const result = LyricMatcher.scoreLine(windowWords, state.lines[i], i, currentIdx);
         if (result.score > bestScore) {
           bestScore = result.score;
           bestIdx = i;
@@ -1901,7 +1960,7 @@
       if (bestScore < LyricMatcher.MIN_CONFIDENCE && now - state.lastSpeechMatchAt > 4000) {
         for (let j = 0; j < total; j++) {
           if (j >= winStart && j <= winEnd) continue;
-          const wideRes = LyricMatcher.scoreLine(state.recentWords, state.lines[j].words, j, currentIdx);
+          const wideRes = LyricMatcher.scoreLine(windowWords, state.lines[j], j, currentIdx);
           if (wideRes.score >= LyricMatcher.WIDE_SCAN_CONFIDENCE && wideRes.score > bestScore) {
             bestScore = wideRes.score;
             bestIdx = j;
@@ -2060,11 +2119,28 @@
           }
         }
 
+        if (finalText.trim()) {
+          const finalWords = LrcParser.tokenize(LrcParser.normalizeText(finalText));
+          state.recentWords = state.recentWords.concat(finalWords).slice(-LyricMatcher.MAX_BUFFER_WORDS);
+        }
+
+        const interimWords = interimText.trim()
+          ? LrcParser.tokenize(LrcParser.normalizeText(interimText))
+          : [];
+        const activeWords = state.recentWords.concat(interimWords).slice(-LyricMatcher.MAX_BUFFER_WORDS);
+
         const display = (finalText + interimText).trim();
         if (display) {
           dom.liveTranscript.textContent = display;
+
+          // Visual fallback for Android where SpeechRecognition locks mic from AnalyserNode
+          if (dom.audioLevelText.textContent === '0%') {
+            dom.audioMeterFill.style.width = '55%';
+            dom.audioLevelText.textContent = 'Aktif';
+          }
+
           if (state.autoSyncEnabled && state.lines.length > 0) {
-            const match = LyricMatcher.findBestMatch(display);
+            const match = LyricMatcher.findBestMatch(activeWords);
             if (match) {
               const confPct = Math.round(match.confidence * 100);
               dom.matchConfidencePill.textContent = 'Match: ' + confPct + '%';
