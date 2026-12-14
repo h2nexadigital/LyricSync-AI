@@ -378,10 +378,17 @@
   .workspace-grid {
     display: grid;
     grid-template-columns: 320px minmax(0, 1fr) 310px;
+    grid-template-rows: minmax(0, 1fr);
     gap: 16px;
     flex: 1;
     min-height: 0;
     height: calc(100vh - 102px);
+    max-height: calc(100vh - 102px);
+  }
+
+  .player-panel {
+    height: 100%;
+    max-height: 100%;
   }
 
   .panel {
@@ -624,13 +631,13 @@
   /* Lyrics Viewport */
   .lyrics-viewport {
     position: relative;
-    flex: 1;
+    flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     scroll-behavior: smooth;
-    padding: 38vh 24px;
+    padding: 32vh 24px;
     mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
   }
@@ -1008,10 +1015,21 @@
       min-height: calc(100vh - 102px);
     }
 
-    .sidebar-panel,
+    .sidebar-panel {
+      height: 68vh;
+      max-height: 68vh;
+    }
+
     .player-panel {
-      height: 72vh;
-      max-height: 72vh;
+      height: auto;
+      max-height: none;
+    }
+
+    .player-panel .lyrics-viewport {
+      flex: none;
+      height: 54vh;
+      max-height: 54vh;
+      min-height: 280px;
     }
 
     .controls-panel {
@@ -1107,16 +1125,17 @@
 
     .player-panel {
       order: 2;
-      height: 72vh;
-      max-height: 72vh;
-      min-height: 360px;
+      height: auto;
+      max-height: none;
+      min-height: 0;
     }
 
-    .lyrics-viewport {
-      flex: 1;
-      min-height: 0;
-      height: auto;
-      padding: 24vh 14px;
+    .player-panel .lyrics-viewport {
+      flex: none;
+      height: 52vh;
+      max-height: 52vh;
+      min-height: 260px;
+      padding: 20vh 14px;
     }
 
     .lyric-line {
