@@ -2908,8 +2908,10 @@
     document.body.classList.toggle('karaoke-mode', next);
     dom.karaokeFloatingBar.classList.toggle('hidden', !next);
 
+    const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || window.innerWidth <= 1024;
+
     if (next) {
-      if (document.documentElement.requestFullscreen) {
+      if (!isMobileDevice && document.documentElement.requestFullscreen) {
         document.documentElement.requestFullscreen().catch(function () {});
       }
       if (state.activeLineIndex >= 0) {
