@@ -1017,7 +1017,7 @@
   }
 
   body.karaoke-mode .player-panel .lyrics-viewport {
-    padding: 36vh 54px 36vh 16px;
+    padding: 34vh 54px 44vh 16px;
   }
 
   body.karaoke-mode .lyric-line {
@@ -2908,12 +2908,8 @@
     document.body.classList.toggle('karaoke-mode', next);
     dom.karaokeFloatingBar.classList.toggle('hidden', !next);
 
-    const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || window.innerWidth <= 1024;
-
     if (next) {
-      // Skip native requestFullscreen on mobile to avoid Android's "exit fullscreen" toast;
-      // CSS fixed 100dvh overlay already provides full-screen Karaoke mode cleanly.
-      if (!isMobileDevice && document.documentElement.requestFullscreen) {
+      if (document.documentElement.requestFullscreen) {
         document.documentElement.requestFullscreen().catch(function () {});
       }
       if (state.activeLineIndex >= 0) {
@@ -2921,7 +2917,7 @@
         if (activeEl) {
           setTimeout(function () {
             SyncController.centerActiveLine(activeEl);
-          }, 60);
+          }, 120);
         }
       }
     } else if (document.fullscreenElement && document.exitFullscreen) {
@@ -3048,6 +3044,13 @@
     document.addEventListener('fullscreenchange', function () {
       if (!document.fullscreenElement && state.karaokeMode) {
         toggleKaraokeMode(false);
+      } else if (document.fullscreenElement && state.karaokeMode && state.activeLineIndex >= 0) {
+        const activeEl = dom.lyricsContainer.children[state.activeLineIndex];
+        if (activeEl) {
+          setTimeout(function () {
+            SyncController.centerActiveLine(activeEl);
+          }, 100);
+        }
       }
     });
 
