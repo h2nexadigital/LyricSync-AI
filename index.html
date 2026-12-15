@@ -997,22 +997,36 @@
   }
 
   body.karaoke-mode .player-panel {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    z-index: 40;
     border-radius: 0;
     border: none;
     background: radial-gradient(circle at 50% 35%, #111f42 0%, #050811 100%);
   }
 
-  body.karaoke-mode .lyrics-viewport {
-    padding: 36vh 24px 40vh;
+  body.karaoke-mode .player-panel .lyrics-stage {
+    flex: 1 1 0;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+  }
+
+  body.karaoke-mode .player-panel .lyrics-viewport {
+    padding: 36vh 54px 36vh 16px;
   }
 
   body.karaoke-mode .lyric-line {
-    font-size: clamp(1.35rem, 2.8vw, 2.25rem);
-    padding: 14px 20px;
+    font-size: clamp(1.3rem, 2.8vw, 2.2rem);
+    padding: 14px 18px;
   }
 
   body.karaoke-mode .lyric-line.active {
-    transform: scale(1.09);
+    transform: scale(1.04);
   }
 
   .karaoke-floating-bar {
@@ -2894,13 +2908,21 @@
     document.body.classList.toggle('karaoke-mode', next);
     dom.karaokeFloatingBar.classList.toggle('hidden', !next);
 
+    const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || window.innerWidth <= 1024;
+
     if (next) {
-      if (document.documentElement.requestFullscreen) {
+      // Skip native requestFullscreen on mobile to avoid Android's "exit fullscreen" toast;
+      // CSS fixed 100dvh overlay already provides full-screen Karaoke mode cleanly.
+      if (!isMobileDevice && document.documentElement.requestFullscreen) {
         document.documentElement.requestFullscreen().catch(function () {});
       }
       if (state.activeLineIndex >= 0) {
         const activeEl = dom.lyricsContainer.children[state.activeLineIndex];
-        if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (activeEl) {
+          setTimeout(function () {
+            SyncController.centerActiveLine(activeEl);
+          }, 60);
+        }
       }
     } else if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(function () {});
